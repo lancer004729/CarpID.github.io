@@ -164,6 +164,7 @@
       </div>
     </div>
     <div class="flex items-center gap-2">
+      <button id="admin-toggle-mobile" class="text-[10px] font-mono px-2 py-1 rounded-full bg-forest-800 text-amber-300 border border-amber-500/30 font-semibold" title="Toggle Admin Mode">Read-Only</button>
       <span id="storage-pill-mobile" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-forest-800 text-emerald-300 border border-emerald-500/30">Syncing...</span>
       <button id="theme-toggle-mobile" class="p-2 rounded-lg bg-forest-800 hover:bg-forest-700 text-emerald-100" title="Night Session Mode">
         <i data-lucide="moon" class="w-4 h-4"></i>
@@ -210,6 +211,13 @@
           Syncing...
         </span>
       </div>
+      <button id="admin-toggle-desktop" class="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-forest-800 hover:bg-forest-700 text-xs font-medium text-slate-200 transition-colors">
+        <span class="flex items-center gap-2">
+          <i data-lucide="lock" class="w-4 h-4 text-amber-400"></i>
+          Access Mode
+        </span>
+        <span id="admin-label" class="font-mono text-[10px] uppercase text-amber-300">Read-Only</span>
+      </button>
       <button id="theme-toggle-desktop" class="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-forest-800 hover:bg-forest-700 text-xs font-medium text-slate-200 transition-colors">
         <span class="flex items-center gap-2">
           <i data-lucide="moon" class="w-4 h-4 text-emerald-400"></i>
@@ -548,6 +556,7 @@
        APPLICATION STATE
     ========================================================================= */
     const state = {
+      isAdmin: false,
       view: 'dashboard',
       activeFishId: null,
       fish: [],
@@ -560,6 +569,7 @@
         defaultVenue: 'The Meadows',
         defaultUnit: 'lboz',
         darkMode: false,
+        adminPin: '1234',
       },
       filters: {
         search: '',
@@ -993,6 +1003,7 @@
     }
 
     async function loadDemoCarp() {
+      if (!requireAdmin()) return;
       const f1 = { id: 'fish_demo_1', code: 'CARP-001', name: 'The Big Linear', type: 'Linear', status: 'living', venue: 'The Meadows', notes: 'Iconic living thirty with unbroken lateral scale line.' };
       const f2 = { id: 'fish_demo_2', code: 'CARP-002', name: 'Notch Tail', type: 'Mirror', status: 'living', venue: 'The Meadows', notes: 'Chunky mirror with distinctive tail notch.' };
       const f3 = {
@@ -1081,7 +1092,81 @@
       await Storage.put('settings', state.settings);
     }
 
+    function updateAdminUI() {
+      const label = document.getElementById('admin-label');
+      const mobileBtn = document.getElementById('admin-toggle-mobile');
+      if (label) {
+        label.textContent = state.isAdmin ? 'Admin' : 'Read-Only';
+        label.className = state.isAdmin
+          ? 'font-mono text-[10px] uppercase text-emerald-300'
+          : 'font-mono text-[10px] uppercase text-amber-300';
+      }
+      if (mobileBtn) {
+        mobileBtn.textContent = state.isAdmin ? 'Admin' : 'Read-Only';
+        mobileBtn.className = state.isAdmin
+          ? 'text-[10px] font-mono px-2 py-1 rounded-full bg-forest-800 text-emerald-300 border border-emerald-500/30 font-semibold'
+          : 'text-[10px] font-mono px-2 py-1 rounded-full bg-forest-800 text-amber-300 border border-amber-500/30 font-semibold';
+      }
+    }
+
+    function requireAdmin() {
+      if (state.isAdmin) return true;
+      showToast('Read-Only Mode: Unlock Admin Mode to make changes.', 'warning');
+      openAdminUnlockModal();
+      return false;
+    }
+
+    function openAdminUnlockModal() {
+      showModal(`
+        <div class="p-6 space-y-4">
+          <div class="flex items-start justify-between">
+            <div>
+              <h3 class="font-bold text-lg">Unlock Admin Mode</h3>
+              <p class="text-xs text-slate-500">Enter the admin PIN to enable editing, new captures, and data management.</p>
+            </div>
+            <button id="adm-close" class="p-1 rounded-lg hover:bg-moss-100 dark:hover:bg-forest-800"><i data-lucide="x" class="w-4 h-4"></i></button>
+          </div>
+          <input id="adm-pin-input" type="password" placeholder="Enter Admin PIN" class="w-full px-3 py-2.5 rounded-xl border border-moss-200 dark:border-forest-700 bg-moss-50 dark:bg-forest-950 font-mono text-sm">
+          <div class="flex justify-end gap-2">
+            <button id="adm-cancel" class="px-4 py-2 rounded-xl bg-moss-50 dark:bg-forest-800 text-xs font-semibold">Cancel</button>
+            <button id="adm-submit" class="px-4 py-2 rounded-xl bg-reed-600 text-white text-xs font-bold">Unlock</button>
+          </div>
+        </div>
+      `);
+      const input = document.getElementById('adm-pin-input');
+      input.focus();
+      const tryUnlock = () => {
+        const expected = state.settings.adminPin || '1234';
+        if (input.value === expected) {
+          state.isAdmin = true;
+          closeModal();
+          render();
+          showToast('Admin Mode unlocked.', 'success');
+        } else {
+          showToast('Incorrect PIN.', 'error');
+          input.value = '';
+          input.focus();
+        }
+      };
+      document.getElementById('adm-close').addEventListener('click', closeModal);
+      document.getElementById('adm-cancel').addEventListener('click', closeModal);
+      document.getElementById('adm-submit').addEventListener('click', tryUnlock);
+      input.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryUnlock(); });
+    }
+
+    function toggleAdminMode() {
+      if (state.isAdmin) {
+        state.isAdmin = false;
+        if (state.view === 'new-capture') state.view = 'dashboard';
+        render();
+        showToast('Switched to Read-Only Mode.', 'info');
+      } else {
+        openAdminUnlockModal();
+      }
+    }
+
     function setView(viewName, fishId = null) {
+      if (viewName === 'new-capture' && !requireAdmin()) return;
       state.view = viewName;
       if (fishId) state.activeFishId = fishId;
       if (viewName !== 'compare') state.compare.maximized = false;
@@ -1103,6 +1188,8 @@
 
     document.getElementById('theme-toggle-desktop').addEventListener('click', toggleTheme);
     document.getElementById('theme-toggle-mobile').addEventListener('click', toggleTheme);
+    document.getElementById('admin-toggle-desktop')?.addEventListener('click', toggleAdminMode);
+    document.getElementById('admin-toggle-mobile')?.addEventListener('click', toggleAdminMode);
     document.querySelectorAll('.nav-btn, .nav-btn-mobile').forEach(btn => {
       btn.addEventListener('click', () => setView(btn.dataset.view));
     });
@@ -1111,6 +1198,7 @@
        DECEASED RECORD MODAL
     ========================================================================= */
     function openDeceasedModal(fishId) {
+      if (!requireAdmin()) return;
       const f = state.fish.find(x => x.id === fishId);
       if (!f) return;
       const existing = f.deceased || {};
@@ -1234,6 +1322,8 @@
        MASTER RENDER
     ========================================================================= */
     function render() {
+      updateAdminUI();
+      if (!state.isAdmin && state.view === 'new-capture') state.view = 'dashboard';
       const container = document.getElementById('view-container');
       if (state.view === 'dashboard') { container.innerHTML = renderDashboard(); bindDashboardEvents(); }
       else if (state.view === 'new-capture') { container.innerHTML = renderNewCapture(); bindNewCaptureEvents(); }
@@ -1913,6 +2003,7 @@
     }
 
     async function saveNewCapture() {
+      if (!requireAdmin()) return;
       const weightOz = getWizardOz();
       if (weightOz <= 0) { showToast('Enter a valid capture weight.', 'warning'); return; }
       let fishId = state.wizard.matchedFishId;
@@ -2340,6 +2431,7 @@
       document.getElementById('prof-edit-dec')?.addEventListener('click', () => openDeceasedModal(f.id));
       document.getElementById('prof-dec-btn')?.addEventListener('click', () => openDeceasedModal(f.id));
       document.getElementById('prof-restore-living')?.addEventListener('click', async () => {
+        if (!requireAdmin()) return;
         f.status = 'living'; f.deceased = null; await Storage.put('fish', f); await loadAllData(); render(); showToast('Restored to Living.', 'success');
       });
 
@@ -2358,6 +2450,7 @@
         state.compare.fromWizard = false; state.compare.capAId = b.dataset.cmpPair; state.compare.capBId = b.dataset.cmpBase; resetCompareView('both'); setView('compare');
       }));
       document.getElementById('prof-edit')?.addEventListener('click', () => {
+        if (!requireAdmin()) return;
         showModal(`<div class="p-6 space-y-4"><h3 class="font-bold text-lg">Edit ${escapeHtml(f.code)}</h3><input id="ef-name" value="${escapeHtml(f.name || '')}" class="w-full px-3 py-2 rounded-xl border bg-moss-50 dark:bg-forest-950 text-sm"><select id="ef-type" class="w-full px-3 py-2 rounded-xl border bg-moss-50 dark:bg-forest-950 text-sm">${SCALE_TYPES.map(t => `<option value="${t}" ${f.type === t ? 'selected' : ''}>${t}</option>`).join('')}</select><textarea id="ef-notes" rows="2" class="w-full px-3 py-2 rounded-xl border bg-moss-50 dark:bg-forest-950 text-sm">${escapeHtml(f.notes || '')}</textarea><div class="flex justify-end gap-2"><button onclick="document.getElementById('modal-root').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-moss-50 text-xs font-semibold">Cancel</button><button id="ef-save" class="px-4 py-2 rounded-xl bg-reed-600 text-white text-xs font-semibold">Save</button></div></div>`);
         document.getElementById('ef-save').addEventListener('click', async () => {
           f.name = document.getElementById('ef-name').value.trim(); f.type = document.getElementById('ef-type').value; f.notes = document.getElementById('ef-notes').value.trim();
@@ -2365,13 +2458,14 @@
         });
       });
       document.getElementById('prof-del')?.addEventListener('click', () => {
+        if (!requireAdmin()) return;
         showModal(`<div class="p-6 space-y-4"><h3 class="font-bold text-lg">Delete ${escapeHtml(f.code)}?</h3><p class="text-sm text-slate-500">Removes this fish and all captures permanently.</p><div class="flex justify-end gap-2"><button onclick="document.getElementById('modal-root').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-moss-50 text-xs font-semibold">Cancel</button><button id="df-yes" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">Delete</button></div></div>`);
         document.getElementById('df-yes').addEventListener('click', async () => {
           for (const c of s.capsAsc) await Storage.remove('captures', c.id);
           await Storage.remove('fish', f.id); await loadAllData(); closeModal(); setView('dashboard'); showToast('Fish deleted.', 'info');
         });
       });
-      document.querySelectorAll('[data-del-cap]').forEach(b => b.addEventListener('click', async () => { await Storage.remove('captures', b.dataset.delCap); await loadAllData(); render(); showToast('Capture deleted.', 'info'); }));
+      document.querySelectorAll('[data-del-cap]').forEach(b => b.addEventListener('click', async () => { if (!requireAdmin()) return; await Storage.remove('captures', b.dataset.delCap); await loadAllData(); render(); showToast('Capture deleted.', 'info'); }));
 
       document.getElementById('prof-chart-single')?.addEventListener('click', () => { state.profileChartMode = 'single'; render(); });
       document.getElementById('prof-chart-all')?.addEventListener('click', () => { state.profileChartMode = 'compare-all'; render(); });
@@ -2448,6 +2542,7 @@
               <div><label class="text-xs font-semibold text-slate-500">Fish ID Prefix</label><input id="set-prefix" value="${escapeHtml(state.settings.idPrefix)}" class="w-full mt-1 px-3 py-2 rounded-xl border border-moss-100 dark:border-forest-700 bg-moss-50 dark:bg-forest-950 font-mono text-sm"></div>
               <div><label class="text-xs font-semibold text-slate-500">Default Venue</label><input id="set-venue" value="${escapeHtml(state.settings.defaultVenue)}" class="w-full mt-1 px-3 py-2 rounded-xl border border-moss-100 dark:border-forest-700 bg-moss-50 dark:bg-forest-950 text-sm"></div>
               <div><label class="text-xs font-semibold text-slate-500">Default Weight Unit</label><select id="set-unit" class="w-full mt-1 px-3 py-2 rounded-xl border border-moss-100 dark:border-forest-700 bg-moss-50 dark:bg-forest-950 text-sm"><option value="lboz" ${state.settings.defaultUnit === 'lboz' ? 'selected' : ''}>lb / oz</option><option value="kg" ${state.settings.defaultUnit === 'kg' ? 'selected' : ''}>kg</option></select></div>
+              <div><label class="text-xs font-semibold text-slate-500">Admin PIN</label><input id="set-admin-pin" type="password" value="${escapeHtml(state.settings.adminPin || '1234')}" class="w-full mt-1 px-3 py-2 rounded-xl border border-moss-100 dark:border-forest-700 bg-moss-50 dark:bg-forest-950 font-mono text-sm"></div>
             </div>
             <button id="btn-save-settings" class="px-4 py-2 rounded-xl bg-reed-600 text-white text-sm font-semibold">Save Settings</button>
           </div>
@@ -2536,6 +2631,7 @@
       });
 
       document.getElementById('btn-clean-orphans')?.addEventListener('click', async () => {
+        if (!requireAdmin()) return;
         const orphans = [...state.photoDiagnostics.orphanedIds];
         if (!orphans.length) return;
         for (const id of orphans) {
@@ -2548,9 +2644,11 @@
       });
 
       document.getElementById('btn-save-settings')?.addEventListener('click', async () => {
+        if (!requireAdmin()) return;
         state.settings.idPrefix = document.getElementById('set-prefix').value.trim() || 'CARP-';
         state.settings.defaultVenue = document.getElementById('set-venue').value.trim() || 'The Meadows';
         state.settings.defaultUnit = document.getElementById('set-unit').value;
+        state.settings.adminPin = document.getElementById('set-admin-pin').value.trim() || '1234';
         await Storage.put('settings', state.settings); showToast('Settings saved.', 'success'); render();
       });
 
@@ -2600,9 +2698,10 @@
         downloadFile(`carpid-captures.csv`, [headers.join(','), ...rows].join('\n'), 'text/csv');
       });
 
-      document.getElementById('btn-imp-json')?.addEventListener('click', () => document.getElementById('json-import-input').click());
+      document.getElementById('btn-imp-json')?.addEventListener('click', () => { if (!requireAdmin()) return; document.getElementById('json-import-input').click(); });
       document.getElementById('btn-set-demo')?.addEventListener('click', loadDemoCarp);
       document.getElementById('btn-clear-all')?.addEventListener('click', () => {
+        if (!requireAdmin()) return;
         showModal(`<div class="p-6 space-y-4"><h3 class="font-bold text-lg text-rose-600">Clear ALL Data?</h3><p class="text-sm text-slate-500">This will permanently remove all fish, captures, and photos.</p><div class="flex justify-end gap-2"><button onclick="document.getElementById('modal-root').classList.add('hidden')" class="px-4 py-2 rounded-xl bg-moss-50 dark:bg-forest-800 text-xs font-semibold">Cancel</button><button id="clear-yes" class="px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold">Yes, Clear All</button></div></div>`);
         document.getElementById('clear-yes').addEventListener('click', async () => {
           const photos = await Storage.getAll('photos');
